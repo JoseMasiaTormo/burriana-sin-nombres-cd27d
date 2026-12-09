@@ -1,6 +1,6 @@
 import { getStore } from "@netlify/blobs";
 import { comprobar } from "./comprobar.mjs";
-import { descargarOSM, procesar } from "./lib/osm.mjs";
+import { descargarOSM, procesar } from "../../public/osm.mjs";
 
 const PARTIDA = "partida-osm", MAPA = "mapa-v2", RESP = "respuestas-v2";
 const json = (d, s = 200, extra = {}) => new Response(JSON.stringify(d), { status: s, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", ...extra } });
@@ -17,8 +17,12 @@ async function construir(store) {
 async function respuestas(store) {
   if (RCACHE) return RCACHE;
   RCACHE = await store.get(RESP, { type: "json" });
-  if (!RCACHE) { await construir(store); }
-  return RCACHE;
+  return RCACHE || {};
+}
+function valida(pub, answers) {
+  if (!pub || !answers || !Array.isArray(pub.streets) || !pub.roads || !Array.isArray(pub.land) || pub.streets.length < 20) return false;
+  for (const s of pub.streets) if (!answers[s.id] || typeof answers[s.id].n !== "string") return false;
+  return true;
 }
 async function leer(store) {
   const r = await store.getWithMetadata(PARTIDA, { type: "json" });
@@ -45,9 +49,20 @@ export default async (req) => {
   const accion = new URL(req.url).pathname.split("/").pop();
   try {
     if (req.method === "GET" && accion === "mapa") {
-      let txt = await store.get(MAPA);
-      if (!txt) txt = JSON.stringify(await construir(store));
+      const txt = await store.get(MAPA);
+      if (!txt) return json({ pendiente: true }, 404);
       return new Response(txt, { headers: { "content-type": "application/json; charset=utf-8", "cache-control": "public, max-age=300" } });
+    }
+    if (req.method === "POST" && accion === "subir-mapa") {
+      // El primer móvil que abre el juego descarga OSM y sube el mapa ya preparado
+      const b = await req.json().catch(() => null);
+      const existe = await store.get(MAPA);
+      if (existe && b?.clave !== "burriana") return json({ ok: true, ya: true });
+      if (!valida(b?.pub, b?.answers)) return json({ error: "datos" }, 400);
+      await store.setJSON(RESP, b.answers);
+      await store.set(MAPA, JSON.stringify(b.pub));
+      RCACHE = b.answers;
+      return json({ ok: true, calles: b.pub.streets.length });
     }
     const R = await respuestas(store);
     if (req.method === "GET" && accion === "estado") return json(vista((await leer(store)).data, R));
@@ -79,7 +94,7 @@ export default async (req) => {
     }
     if (accion === "reiniciar" || accion === "rehacer-mapa") {
       if (limpia(b.clave, 40).toLowerCase() !== "burriana") return json({ error: "clave" }, 403);
-      if (accion === "rehacer-mapa") { const pub = await construir(store); return json({ ok: true, calles: pub.streets.length }); }
+      if (accion === "rehacer-mapa") { await store.delete(MAPA); RCACHE = null; return json({ ok: true }); }
       await store.setJSON(PARTIDA, { found: {} });
       return json({ ok: true, found: {} });
     }
@@ -90,4 +105,4 @@ export default async (req) => {
   }
 };
 
-export const config = { path: "/api/*" };
+export const config = { path: "/api/*", excludedPath: ["/api/construir"] };

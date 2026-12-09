@@ -84,7 +84,7 @@ export async function descargarOSM() {
   for (const u of MIRRORS) {
     try {
       const ctl = new AbortController(); const t = setTimeout(() => ctl.abort(), 50000);
-      const r = await fetch(u, { method: "POST", body: new URLSearchParams({ data: QUERY }), headers: { "user-agent": "burriana-sin-nombres (juego)" }, signal: ctl.signal });
+      const r = await fetch(u, { method: "POST", body: new URLSearchParams({ data: QUERY }), signal: ctl.signal });
       clearTimeout(t);
       if (!r.ok) { last = new Error(u + " " + r.status); continue; }
       const d = await r.json();
