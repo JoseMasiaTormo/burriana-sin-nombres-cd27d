@@ -1,7 +1,10 @@
 # Burriana sin nombres
 
-Juego para el móvil: un plano de Burriana sin nombres de calles. Tocas un número, escribes el nombre de la calle y la app te corrige. Los aciertos se comparten entre jugadores.
+Juego para el móvil: el plano de Burriana sin nombres de calles. Tocas una calle, escribes su nombre y la app te corrige. Los aciertos se escriben a lo largo de la calle y se comparten entre jugadores.
 
-- `public/`: la página, el plano (`mapa.webp`) y la posición de cada calle (`calles.json`).
-- `netlify/functions/api.mjs`: comprueba respuestas y guarda la partida en Netlify Blobs.
-- Base cartográfica y nombres: © Dirección General del Catastro.
+- `public/index.html`: la página. Dibuja el plano en SVG con los datos de `/api/mapa`.
+- `netlify/functions/lib/osm.mjs`: descarga Burriana de OpenStreetMap (Overpass) y la prepara (calles agrupadas por nombre, manzanas, límite del término).
+- `netlify/functions/api.mjs`: sirve el mapa, comprueba respuestas en el servidor y guarda la partida en Netlify Blobs.
+- Para volver a descargar el mapa de OSM: `POST /api/rehacer-mapa` con `{"clave":"burriana"}`.
+
+Mapa: © OpenStreetMap contributors (ODbL).

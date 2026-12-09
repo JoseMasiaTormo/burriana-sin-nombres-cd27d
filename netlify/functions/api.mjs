@@ -1,55 +1,72 @@
 import { getStore } from "@netlify/blobs";
-import R from "./respuestas.mjs";
 import { comprobar } from "./comprobar.mjs";
+import { descargarOSM, procesar } from "./lib/osm.mjs";
 
-const KEY = "partida";
-const json = (d, s = 200) => new Response(JSON.stringify(d), { status: s, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" } });
+const PARTIDA = "partida-osm", MAPA = "mapa-v2", RESP = "respuestas-v2";
+const json = (d, s = 200, extra = {}) => new Response(JSON.stringify(d), { status: s, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", ...extra } });
 const limpia = (s, n = 20) => String(s ?? "").replace(/[\u0000-\u001f<>]/g, "").trim().slice(0, n);
+let RCACHE = null;
 
+async function construir(store) {
+  const { pub, answers } = procesar(await descargarOSM());
+  await store.setJSON(RESP, answers);
+  await store.set(MAPA, JSON.stringify(pub));
+  RCACHE = answers;
+  return pub;
+}
+async function respuestas(store) {
+  if (RCACHE) return RCACHE;
+  RCACHE = await store.get(RESP, { type: "json" });
+  if (!RCACHE) { await construir(store); }
+  return RCACHE;
+}
 async function leer(store) {
-  const r = await store.getWithMetadata(KEY, { type: "json", consistency: "strong" });
+  const r = await store.getWithMetadata(PARTIDA, { type: "json" });
   return r ? { data: r.data || { found: {} }, etag: r.etag } : { data: { found: {} }, etag: null };
 }
-// Escribe con control de concurrencia: si otro jugador ha guardado a la vez, se reintenta
 async function cambiar(store, fn) {
-  for (let i = 0; i < 5; i++) {
+  for (let i = 0; i < 6; i++) {
     const { data, etag } = await leer(store);
     const res = fn(data);
     if (res.noSave) return { data, res };
-    const opts = etag ? { onlyIfMatch: etag } : { onlyIfNew: true };
-    const w = await store.setJSON(KEY, data, opts);
+    const w = await store.setJSON(PARTIDA, data, etag ? { onlyIfMatch: etag } : { onlyIfNew: true });
     if (w?.modified !== false) return { data, res };
   }
   throw new Error("conflicto");
 }
-const vista = (d) => {
+const vista = (d, R) => {
   const out = {};
-  for (const [id, f] of Object.entries(d.found || {})) out[id] = { ...f, n: R[id][1], t: R[id][0] };
+  for (const [id, f] of Object.entries(d.found || {})) if (R[id]) out[id] = { ...f, n: R[id].n, t: R[id].t };
   return { found: out, total: Object.keys(R).length };
 };
 
 export default async (req) => {
   const store = getStore({ name: "burriana", consistency: "strong" });
-  const url = new URL(req.url);
-  const accion = url.pathname.split("/").pop();
+  const accion = new URL(req.url).pathname.split("/").pop();
   try {
-    if (req.method === "GET" && accion === "estado") return json(vista((await leer(store)).data));
+    if (req.method === "GET" && accion === "mapa") {
+      let txt = await store.get(MAPA);
+      if (!txt) txt = JSON.stringify(await construir(store));
+      return new Response(txt, { headers: { "content-type": "application/json; charset=utf-8", "cache-control": "public, max-age=300" } });
+    }
+    const R = await respuestas(store);
+    if (req.method === "GET" && accion === "estado") return json(vista((await leer(store)).data, R));
     if (req.method !== "POST") return json({ error: "método" }, 405);
     const b = await req.json().catch(() => ({}));
-    const id = String(parseInt(b.id, 10));
+    const id = limpia(b.id, 16);
     const by = limpia(b.by);
 
     if (accion === "pista") {
       if (!R[id]) return json({ error: "calle" }, 400);
-      const n = R[id][1], w = n.split(" "), lvl = Math.max(1, Math.min(10, parseInt(b.nivel, 10) || 1));
-      const pista = lvl === 1 ? `Empieza por «${n[0]}» y tiene ${w.length} palabra${w.length > 1 ? "s" : ""}` : `Empieza por «${n.slice(0, Math.min(n.length - 1, lvl * 2))}…»`;
+      const n = R[id].n.replace(/^(carrer|calle|avinguda|avenida|plaça|plaza|camí|camino|ronda|passeig|paseo|carretera|travessia|travesía|grup|grupo|passatge|pasaje)\s+(de\s+l'|de\s+la\s+|de\s+les\s+|del\s+|dels\s+|de\s+|d'|l')?/i, "");
+      const w = n.split(" "), lvl = Math.max(1, Math.min(10, parseInt(b.nivel, 10) || 1));
+      const pista = lvl === 1 ? `El nombre empieza por «${n[0]}» y tiene ${w.length} palabra${w.length > 1 ? "s" : ""}` : `Empieza por «${n.slice(0, Math.min(n.length - 1, lvl * 2))}…»`;
       return json({ pista });
     }
     if (accion === "responder" || accion === "rendirse") {
       if (!R[id] || !by) return json({ error: "datos" }, 400);
-      let r = 1;
       if (accion === "responder") {
-        r = comprobar(limpia(b.texto, 80), R[id][1]);
+        const r = comprobar(limpia(b.texto, 80), R[id].n, R[id].alts);
         if (r !== 1) return json({ ok: false, casi: r === 0.5 });
       }
       const { data, res } = await cambiar(store, (d) => {
@@ -58,16 +75,18 @@ export default async (req) => {
         d.found[id] = accion === "rendirse" ? { by, given: true, at: Date.now() } : { by, at: Date.now(), hints: Math.min(10, parseInt(b.hints, 10) || 0) };
         return {};
       });
-      return json({ ok: accion === "responder", n: R[id][1], t: R[id][0], antes: res.antes || null, ...vista(data) });
+      return json({ ok: accion === "responder", n: R[id].n, t: R[id].t, antes: res.antes || null, ...vista(data, R) });
     }
-    if (accion === "reiniciar") {
+    if (accion === "reiniciar" || accion === "rehacer-mapa") {
       if (limpia(b.clave, 40).toLowerCase() !== "burriana") return json({ error: "clave" }, 403);
-      await store.setJSON(KEY, { found: {} });
+      if (accion === "rehacer-mapa") { const pub = await construir(store); return json({ ok: true, calles: pub.streets.length }); }
+      await store.setJSON(PARTIDA, { found: {} });
       return json({ ok: true, found: {} });
     }
     return json({ error: "acción" }, 404);
   } catch (e) {
-    return json({ error: "servidor" }, 500);
+    console.error(e);
+    return json({ error: "servidor", detalle: String(e?.message || e).slice(0, 200) }, 500);
   }
 };
 
