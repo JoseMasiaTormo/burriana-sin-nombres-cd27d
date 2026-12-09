@@ -1,0 +1,209 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>Burriana sin nombres</title>
+<meta name="claude:search" content="Juego de mapa: un plano de un pueblo sin nombres de calles con un número en cada calle. Tocas un número, escribes el nombre y la app te dice si has acertado; los aciertos se quedan escritos en el plano y hay marcador entre jugadores. Se mueve y amplía con los dedos, como un mapa mudo para completar.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;600;800&display=swap" rel="stylesheet">
+<style>
+/* VOICE: juego de hermanos, cálido y directo
+   IDEA: el mapa mudo de clase de geografía, con un número en cada hueco
+   PICTURE: el propio plano de Burriana, a pantalla completa
+   COLOUR/TYPE: naranja de la taronja, verde de huerta, papel crema; Rubik
+   LAYOUT: barra arriba, mapa ocupando todo, marcador y botones abajo */
+:root{color-scheme:light dark;--bg:light-dark(#fffdf8,#14171a);--ink:light-dark(#1d2421,#eef0ea);--soft:light-dark(#6b726c,#a3aaa4);--card:light-dark(#ffffff,#1f2428);--line:light-dark(#e6e0d3,#30363b);--or:#e8681a;--gr:#2f6b46}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.4 Rubik,system-ui,sans-serif;overflow:hidden;display:flex;flex-direction:column;-webkit-tap-highlight-color:transparent}
+button{font:inherit;cursor:pointer}
+button:focus-visible,input:focus-visible{outline:3px solid var(--or);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+.top{display:flex;align-items:center;gap:10px;padding:10px 14px;border-bottom:1px solid var(--line);background:var(--card)}
+.top h1{font-size:19px;font-weight:800;margin:0;flex:1;line-height:1.1}
+.top h1 small{display:block;font-size:13px;font-weight:400;color:var(--soft)}
+.me{border:2px solid var(--or);background:transparent;color:var(--ink);border-radius:99px;padding:8px 14px;min-height:44px;font-weight:600;white-space:nowrap}
+.prog{height:4px;background:var(--line)}.prog i{display:block;height:100%;width:0;background:var(--or);transition:width .4s}
+</style>
+<header class="top">
+  <h1>Burriana sin nombres<small id="sub">Conectando…</small></h1>
+  <button class="me" id="meBtn">¿Quién eres?</button>
+</header>
+<div class="prog"><i id="bar"></i></div>
+
+<style>
+#stage{position:relative;flex:1;overflow:hidden;background:#fffdf8;touch-action:none;cursor:grab}
+#world{position:absolute;left:0;top:0;transform-origin:0 0;will-change:transform}
+#world img{display:block;width:2880px;height:2370px;user-select:none;-webkit-user-drag:none;pointer-events:none}
+.pin{position:absolute;width:22px;height:22px;margin:-11px 0 0 -11px;border-radius:50%;background:#fff;border:2.5px solid var(--or);color:#b84f0f;font:700 10px/17px Rubik,sans-serif;text-align:center;cursor:pointer;box-shadow:0 1px 3px rgba(0,0,0,.25);padding:0}
+.pin{transform:scale(var(--ps,1))}.pin.sel{background:var(--or);color:#fff;transform:scale(calc(var(--ps,1)*1.35))}
+.nm{position:absolute;white-space:nowrap;font:600 13px/1 Rubik,sans-serif;color:#1d2421;padding:2px 5px;border-radius:5px;background:rgba(255,253,248,.88);border-bottom:2px solid var(--c);cursor:pointer;transform-origin:center}
+.nm.giv{color:#8a8f8a;border-bottom-style:dashed}
+.nm.flash{animation:pop .7s ease-out}
+@keyframes pop{0%{transform:translate(-50%,-50%) rotate(var(--a)) scale(1.8)}100%{transform:translate(-50%,-50%) rotate(var(--a)) scale(1)}}
+.zoom{position:absolute;right:12px;top:12px;display:flex;flex-direction:column;gap:8px}
+.zoom button{width:44px;height:44px;border-radius:12px;border:1px solid var(--line);background:var(--card);color:var(--ink);font-size:22px;font-weight:600;box-shadow:0 2px 6px rgba(0,0,0,.12)}
+.att{position:absolute;left:8px;bottom:6px;font-size:11px;color:#6b726c;background:rgba(255,253,248,.85);padding:1px 6px;border-radius:6px}
+.toast{position:absolute;left:50%;top:14px;transform:translate(-50%,-80px);background:var(--gr);color:#fff;padding:10px 16px;border-radius:99px;font-weight:600;box-shadow:0 3px 10px rgba(0,0,0,.25);transition:transform .3s;white-space:nowrap;max-width:90%;overflow:hidden;text-overflow:ellipsis}
+.toast.on{transform:translate(-50%,0)}
+</style>
+<main id="stage">
+  <div id="world"><img id="map" src="mapa.webp" alt="Plano de Burriana sin nombres de calles" width="2880" height="2370"><div id="names"></div><div id="pins"></div></div>
+  <div class="toast" id="toast"></div>
+  <div class="zoom"><button id="zin" aria-label="Acercar">+</button><button id="zout" aria-label="Alejar">−</button><button id="zfit" aria-label="Ver todo">⤢</button></div>
+  <div class="att">Base y nombres: © Dirección General del Catastro</div>
+</main>
+
+<style>
+.bar{display:flex;align-items:center;gap:10px;padding:10px 14px calc(10px + env(safe-area-inset-bottom));border-top:1px solid var(--line);background:var(--card)}
+.score{flex:1;display:flex;gap:14px;overflow-x:auto;font-size:14px}
+.pl{display:flex;align-items:center;gap:6px;white-space:nowrap}
+.dot{width:12px;height:12px;border-radius:50%;background:var(--c);flex:none}
+.pl b{font-size:17px}
+.add{background:var(--or);color:#fff;border:0;border-radius:14px;padding:0 16px;min-height:48px;font-weight:800;font-size:16px;white-space:nowrap;box-shadow:0 3px 0 #b84f0f}
+</style>
+<footer class="bar">
+  <div class="score" id="score"><span class="pl" style="color:var(--soft)">Toca un número del plano</span></div>
+  <button class="add" id="rndBtn">🎲 Una al azar</button>
+</footer>
+
+<style>
+.veil{position:fixed;inset:0;background:rgba(0,0,0,.35);display:none;align-items:flex-end;justify-content:center;z-index:9}
+.veil.on{display:flex}
+.sheet{background:var(--card);color:var(--ink);width:100%;max-width:520px;border-radius:20px 20px 0 0;padding:18px 18px calc(18px + env(safe-area-inset-bottom));display:grid;gap:12px;box-shadow:0 -6px 24px rgba(0,0,0,.2)}
+.sheet h2{margin:0;font-size:20px;display:flex;align-items:center;gap:10px}
+.sheet h2 .n{background:var(--or);color:#fff;border-radius:99px;min-width:34px;height:34px;display:inline-grid;place-items:center;font-size:16px;padding:0 8px}
+.sheet input[type=text]{width:100%;font:inherit;font-size:17px;padding:12px 14px;border-radius:12px;border:1.5px solid var(--line);background:var(--bg);color:var(--ink)}
+.sheet input.bad{border-color:#c0392b;animation:shake .35s}
+@keyframes shake{25%{transform:translateX(-6px)}75%{transform:translateX(6px)}}
+.chip{border:1.5px solid var(--line);background:var(--bg);color:var(--ink);border-radius:12px;min-height:44px;padding:0 14px;font-weight:600}
+.acts{display:flex;gap:8px;flex-wrap:wrap}.acts .chip{flex:1}
+.save{background:var(--or)!important;border-color:var(--or)!important;color:#fff!important}
+.meta{font-size:14px;color:var(--soft);margin:-4px 0 0}
+.msg{font-size:15px;font-weight:600;min-height:20px;margin:0}
+.msg.no{color:#c0392b}.msg.ok{color:#2e8b4e}
+</style>
+<div class="veil" id="veil">
+  <form class="sheet" id="sheet" autocomplete="off">
+    <h2><span class="n" id="shN">1</span><span id="shT">¿Qué calle es?</span></h2>
+    <p class="meta" id="shMeta"></p>
+    <input type="text" id="shTxt" maxlength="60" placeholder="Escribe el nombre" enterkeyhint="go" autocapitalize="words" spellcheck="false">
+    <p class="msg" id="shMsg"></p>
+    <div class="acts"><button type="button" class="chip" id="shHint">Pista</button><button type="button" class="chip" id="shGive">Me rindo</button><button type="submit" class="chip save">Comprobar</button></div>
+  </form>
+</div>
+
+<div class="veil" id="who">
+  <form class="sheet" id="whoF" autocomplete="off">
+    <h2>¿Quién está jugando?</h2>
+    <p class="meta">Tu nombre sale en las calles que aciertes y en el marcador.</p>
+    <input type="text" id="whoTxt" maxlength="20" placeholder="Tu nombre" enterkeyhint="done">
+    <div class="acts"><button type="submit" class="chip save">Listo</button></div>
+    <details class="reset"><summary>Empezar una partida nueva</summary><p class="meta">Borra todas las calles acertadas. Escribe <b>burriana</b> para confirmar.</p><div class="acts"><input type="text" id="rsTxt" placeholder="burriana" autocapitalize="none"><button type="button" class="chip" id="rsBtn">Borrar todo</button></div></details>
+  </form>
+</div>
+<style>.reset summary{cursor:pointer;color:var(--soft);font-size:14px;min-height:32px}.reset .acts input{flex:2}</style>
+
+<script>
+{
+const W=2880,H=2370,COLS=['#e8681a','#2f6b46','#2563eb','#9333ea','#db2777','#0e7490'];
+const $=id=>document.getElementById(id);
+const stage=$('stage'),world=$('world'),pinsL=$('pins'),namesL=$('names');
+let S=[],byId=new Map(),v={s:1,x:0,y:0},found=new Map(),cur=null,hints=0,online=false,busy=false;
+let me='';try{me=localStorage.getItem('bur-me')||''}catch(e){}
+const colorOf=n=>{let h=0;for(const c of n)h=(h*31+c.charCodeAt(0))>>>0;return COLS[h%COLS.length]};
+const TIPO={Calle:'Es una calle',Avenida:'Es una avenida',Plaza:'Es una plaza',Ronda:'Es una ronda',Camino:'Es un camino',Carretera:'Es una carretera',Paseo:'Es un paseo'};
+async function api(a,body){const r=await fetch('/api/'+a,body?{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)}:{cache:'no-store'});if(!r.ok)throw new Error(r.status);return r.json()}
+
+/* vista */
+function apply(){world.style.transform=`translate(${v.x}px,${v.y}px) scale(${v.s})`;pinsL.style.setProperty('--ps',Math.min(2.2,Math.max(.7,.9/v.s)))}
+function clampV(){const r=stage.getBoundingClientRect(),m=80;v.x=Math.min(r.width-m,Math.max(m-W*v.s,v.x));v.y=Math.min(r.height-m,Math.max(m-H*v.s,v.y))}
+function minS(){const r=stage.getBoundingClientRect();return Math.min(r.width/W,r.height/H)}
+function zoomAt(f,cx,cy){const ns=Math.min(3,Math.max(minS()*.9,v.s*f));const k=ns/v.s;v.x=cx-(cx-v.x)*k;v.y=cy-(cy-v.y)*k;v.s=ns;clampV();apply()}
+function fit(){const r=stage.getBoundingClientRect();v.s=minS();v.x=(r.width-W*v.s)/2;v.y=(r.height-H*v.s)/2;apply()}
+function goTo(s,sc){const r=stage.getBoundingClientRect();v.s=sc||Math.max(v.s,1.1);v.x=r.width/2-s.x*v.s;v.y=r.height*.32-s.y*v.s;clampV();apply()}
+function start(){const r=stage.getBoundingClientRect();v.s=Math.max(minS()*2.4,.5);v.x=r.width/2-1300*v.s;v.y=r.height/2-900*v.s;clampV();apply()}
+$('zin').onclick=()=>{const r=stage.getBoundingClientRect();zoomAt(1.5,r.width/2,r.height/2)};
+$('zout').onclick=()=>{const r=stage.getBoundingClientRect();zoomAt(1/1.5,r.width/2,r.height/2)};
+$('zfit').onclick=fit;
+stage.addEventListener('wheel',e=>{e.preventDefault();const r=stage.getBoundingClientRect();zoomAt(Math.exp(-e.deltaY*.0015),e.clientX-r.left,e.clientY-r.top)},{passive:false});
+
+/* gestos */
+const pts=new Map();let g=null;
+stage.addEventListener('pointerdown',e=>{if(e.target.closest('.zoom'))return;stage.setPointerCapture(e.pointerId);pts.set(e.pointerId,{x:e.clientX,y:e.clientY});
+  if(pts.size===1)g={x0:e.clientX,y0:e.clientY,t:Date.now(),moved:false,vx:v.x,vy:v.y,target:e.target};
+  else if(g){g.moved=true;const [a,b]=[...pts.values()];g.d0=Math.hypot(a.x-b.x,a.y-b.y);g.s0=v.s;g.mx=(a.x+b.x)/2;g.my=(a.y+b.y)/2;g.vx=v.x;g.vy=v.y}});
+stage.addEventListener('pointermove',e=>{if(!pts.has(e.pointerId)||!g)return;pts.set(e.pointerId,{x:e.clientX,y:e.clientY});const r=stage.getBoundingClientRect();
+  if(pts.size===1){const dx=e.clientX-g.x0,dy=e.clientY-g.y0;if(Math.hypot(dx,dy)>8)g.moved=true;if(g.moved){v.x=g.vx+dx;v.y=g.vy+dy;clampV();apply()}}
+  else if(pts.size===2&&g.d0){const [a,b]=[...pts.values()];const ns=Math.min(3,Math.max(minS()*.9,g.s0*Math.hypot(a.x-b.x,a.y-b.y)/g.d0));
+    const mx=(a.x+b.x)/2,my=(a.y+b.y)/2,k=ns/g.s0;v.s=ns;v.x=(mx-r.left)-((g.mx-r.left)-g.vx)*k;v.y=(my-r.top)-((g.my-r.top)-g.vy)*k;clampV();apply()}});
+function up(e){if(!pts.has(e.pointerId))return;pts.delete(e.pointerId);
+  if(pts.size===0&&g){if(!g.moved&&Date.now()-g.t<500)tap(g.target);g=null}
+  else if(pts.size===1&&g){const p=[...pts.values()][0];g.x0=p.x;g.y0=p.y;g.vx=v.x;g.vy=v.y;g.d0=0}}
+stage.addEventListener('pointerup',up);stage.addEventListener('pointercancel',up);
+function tap(t){const p=t.closest&&t.closest('[data-id]');if(p)open(+p.dataset.id)}
+
+/* pintar */
+let flash=new Set();
+function render(){pinsL.textContent='';namesL.textContent='';const per={};
+  for(const s of S){const f=found.get(s.id);
+    if(f){const el=document.createElement('div');el.className='nm'+(f.given?' giv':'')+(flash.has(s.id)?' flash':'');el.dataset.id=s.id;
+      el.textContent=f.n||'?';el.style.cssText=`left:${s.x}px;top:${s.y}px;--a:${s.a}deg;--c:${f.given?'#8a8f8a':colorOf(f.by||'?')};transform:translate(-50%,-50%) rotate(${s.a}deg)`;namesL.append(el);
+      if(!f.given)per[f.by]=(per[f.by]||0)+1}
+    else{const el=document.createElement('button');el.className='pin'+(cur&&cur.id===s.id?' sel':'');el.dataset.id=s.id;el.textContent=s.id;el.setAttribute('aria-label','Calle '+s.id);
+      el.style.left=s.x+'px';el.style.top=s.y+'px';pinsL.append(el)}}
+  flash.clear();
+  $('bar').style.width=(S.length?found.size/S.length*100:0)+'%';
+  $('sub').textContent=S.length?`${found.size} de ${S.length} calles · ${online?'en directo':'sin conexión'}`:'Cargando…';
+  const sc=$('score');sc.textContent='';const names=Object.keys(per).sort((a,b)=>per[b]-per[a]);
+  if(!names.length){const s=document.createElement('span');s.className='pl';s.style.color='var(--soft)';s.textContent='Toca un número del plano';sc.append(s)}
+  for(const n of names){const s=document.createElement('span');s.className='pl';const dt=document.createElement('i');dt.className='dot';dt.style.setProperty('--c',colorOf(n));
+    const nm=document.createElement('span');nm.textContent=n;const b=document.createElement('b');b.textContent=per[n];s.append(dt,nm,b);sc.append(s)}}
+function setFound(obj){const m=new Map();for(const [id,f] of Object.entries(obj||{})){const k=+id;if(byId.has(k)){m.set(k,f);if(found.size&&!found.has(k))flash.add(k)}}found=m;if(!cur)render()}
+
+/* hoja */
+function open(id){const s=byId.get(id);if(!s)return;const f=found.get(id);
+  if(f){toast(f.given?`${f.t} ${f.n} · nadie la sabía`:`${f.t} ${f.n} · la acertó ${f.by}`,f.given?'#6b726c':colorOf(f.by||'?'));return}
+  if(!me){askWho();return}
+  cur=s;hints=0;$('shN').textContent=s.id;$('shMeta').textContent=TIPO[s.t]||s.t;$('shTxt').value='';$('shTxt').className='';
+  $('shMsg').textContent='';$('shMsg').className='msg';$('shGive').dataset.arm='';$('shGive').textContent='Me rindo';
+  $('veil').classList.add('on');render();setTimeout(()=>$('shTxt').focus(),60)}
+function close(){$('veil').classList.remove('on');cur=null;render()}
+function msg(t,c){$('shMsg').className='msg '+(c||'');$('shMsg').textContent=t}
+$('veil').addEventListener('pointerdown',e=>{if(e.target===$('veil'))close()});
+$('shHint').onclick=async()=>{if(!cur)return;hints++;try{const r=await api('pista',{id:cur.id,nivel:hints});msg(r.pista)}catch(e){msg('Sin conexión','no')}$('shTxt').focus()};
+$('shGive').onclick=async()=>{const b=$('shGive');if(b.dataset.arm!=='1'){b.dataset.arm='1';b.textContent='¿Seguro?';return}
+  const s=cur;try{const r=await api('rendirse',{id:s.id,by:me});close();setFound(r.found);toast(`Era: ${r.t} ${r.n}`,'#6b726c')}catch(e){msg('Sin conexión, prueba otra vez','no')}};
+$('sheet').onsubmit=async e=>{e.preventDefault();if(!cur||busy)return;const s=cur,txt=$('shTxt').value.trim();if(!txt)return;busy=true;msg('Comprobando…');
+  try{const r=await api('responder',{id:s.id,texto:txt,by:me,hints});
+    if(r.ok){close();flash.add(s.id);setFound(r.found);
+      if(r.antes&&r.antes.by!==me)toast(`Bien, pero ${r.antes.by} la acertó antes: ${r.t} ${r.n}`,'#6b726c');else toast(`¡Bien! ${r.t} ${r.n}`,colorOf(me))}
+    else{const i=$('shTxt');i.className='';void i.offsetWidth;i.className='bad';msg(r.casi?'¡Casi! Revisa cómo se escribe':'No es esa. Prueba otra vez','no');i.select()}}
+  catch(err){msg('Sin conexión, prueba otra vez','no')}busy=false};
+let tt;function toast(m,c){const t=$('toast');t.textContent=m;t.style.background=c||'var(--gr)';t.classList.add('on');clearTimeout(tt);tt=setTimeout(()=>t.classList.remove('on'),2800)}
+$('rndBtn').onclick=()=>{const left=S.filter(s=>!found.has(s.id));if(!left.length){toast('¡Habéis completado Burriana! 🎉');return}
+  const s=left[Math.floor(Math.random()*left.length)];goTo(s,1.2);setTimeout(()=>open(s.id),250)};
+
+/* jugador */
+function askWho(){$('whoTxt').value=me;$('who').classList.add('on');setTimeout(()=>$('whoTxt').focus(),50)}
+$('whoF').onsubmit=e=>{e.preventDefault();const n=$('whoTxt').value.trim();if(!n)return;me=n;try{localStorage.setItem('bur-me',n)}catch(e){}$('who').classList.remove('on');showMe()};
+function showMe(){$('meBtn').textContent=me||'¿Quién eres?';$('meBtn').style.borderColor=me?colorOf(me):''}
+$('meBtn').onclick=askWho;
+$('rsBtn').onclick=async()=>{try{const r=await api('reiniciar',{clave:$('rsTxt').value});found=new Map();render();$('who').classList.remove('on');toast('Partida nueva')}catch(e){toast('Escribe burriana para confirmar','#c0392b')}};
+
+/* arranque */
+async function poll(){if(document.hidden)return;try{const r=await api('estado');online=true;setFound(r.found)}catch(e){online=false;if(!cur)render()}}
+showMe();render();
+const img=$('map');if(img.complete)start();else img.onload=start;addEventListener('resize',()=>{clampV();apply()});
+if(!me)setTimeout(askWho,400);
+fetch('calles.json').then(r=>r.json()).then(d=>{S=d.map(r=>({id:r[0],t:r[1],x:r[2],y:r[3],a:r[4]}));byId=new Map(S.map(s=>[s.id,s]));render();poll();setInterval(poll,4000);document.addEventListener('visibilitychange',poll)}).catch(()=>{$('sub').textContent='No se pudo cargar el plano'});
+}
+</script>
+</body>
+</html>
