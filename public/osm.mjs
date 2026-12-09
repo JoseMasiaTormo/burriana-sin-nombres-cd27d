@@ -4,8 +4,9 @@ const MIRRORS = [
   "https://overpass.kumi.systems/api/interpreter",
   "https://overpass.private.coffee/api/interpreter",
   "https://maps.mail.ru/osm/tools/overpass/api/interpreter",
+  "https://overpass.osm.jp/api/interpreter",
 ];
-const QUERY = `[out:json][timeout:45];
+const QUERY = `[out:json][timeout:80];
 area["boundary"="administrative"]["admin_level"="8"]["name"~"Burriana|Borriana"]->.a;
 (
   way["highway"](area.a);
@@ -79,20 +80,26 @@ function chains(lines) {
 }
 const fnv = (s) => { let h = 2166136261; for (const c of s) { h ^= c.codePointAt(0); h = Math.imul(h, 16777619) >>> 0; } return h.toString(36); };
 
-export async function descargarOSM() {
-  let last;
-  for (const u of MIRRORS) {
-    try {
-      const ctl = new AbortController(); const t = setTimeout(() => ctl.abort(), 50000);
-      const r = await fetch(u, { method: "POST", body: new URLSearchParams({ data: QUERY }), signal: ctl.signal });
-      clearTimeout(t);
-      if (!r.ok) { last = new Error(u + " " + r.status); continue; }
-      const d = await r.json();
-      if ((d.elements || []).length > 100) return d;
-      last = new Error(u + " vacío");
-    } catch (e) { last = e; }
+export async function descargarOSM({ intentos = 1, log = () => {} } = {}) {
+  const errores = [];
+  const enNode = typeof window === "undefined";
+  for (let vuelta = 0; vuelta < intentos; vuelta++) {
+    for (const u of MIRRORS) {
+      try {
+        const ctl = new AbortController(); const t = setTimeout(() => ctl.abort(), 90000);
+        const headers = { "content-type": "application/x-www-form-urlencoded" };
+        if (enNode) headers["user-agent"] = "burriana-sin-nombres/1.0 (juego de calles; https://burriana-sin-nombres.netlify.app)";
+        const r = await fetch(u, { method: "POST", body: "data=" + encodeURIComponent(QUERY), headers, signal: ctl.signal });
+        clearTimeout(t);
+        if (!r.ok) { errores.push(u + " " + r.status); log(u + " " + r.status); continue; }
+        const d = await r.json();
+        if ((d.elements || []).length > 100) return d;
+        errores.push(u + " vacío (" + (d.remark || "") + ")"); log(errores[errores.length - 1]);
+      } catch (e) { errores.push(u + " " + (e?.message || e)); log(errores[errores.length - 1]); }
+    }
+    if (vuelta < intentos - 1) await new Promise((r) => setTimeout(r, 30000));
   }
-  throw last || new Error("overpass");
+  throw new Error("Overpass no responde: " + errores.slice(-6).join(" | "));
 }
 
 export function procesar(osm) {
