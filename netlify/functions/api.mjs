@@ -2,7 +2,7 @@ import { getStore } from "@netlify/blobs";
 import { comprobar } from "./comprobar.mjs";
 import { descargarOSM, procesar } from "../../public/osm.mjs";
 
-const PARTIDA = "partida-osm", MAPA = "mapa-v2", RESP = "respuestas-v2";
+const PARTIDA = "partida-osm", MAPA = "mapa-v3", RESP = "respuestas-v3";
 const json = (d, s = 200, extra = {}) => new Response(JSON.stringify(d), { status: s, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", ...extra } });
 const limpia = (s, n = 20) => String(s ?? "").replace(/[\u0000-\u001f<>]/g, "").trim().slice(0, n);
 let RCACHE = null;
@@ -40,9 +40,26 @@ async function cambiar(store, fn) {
 }
 const vista = (d, R) => {
   const out = {};
-  for (const [id, f] of Object.entries(d.found || {})) if (R[id]) out[id] = { ...f, n: R[id].n, t: R[id].t };
-  return { found: out, total: Object.keys(R).length };
+  for (const [id, f] of Object.entries(d.found || {})) if (R[id]) out[id] = { ...f, n: R[id].n, t: R[id].t, p: R[id].p };
+  return { found: out, players: d.players || {}, total: Object.keys(R).length };
 };
+// Color aleatorio para cada jugador nuevo, lejos de los colores de los demás
+function colorNuevo(players) {
+  const usados = Object.values(players).map((p) => p.h);
+  let best = 0, bd = -1;
+  for (let i = 0; i < 40; i++) {
+    const h = Math.floor(Math.random() * 360);
+    const d = usados.length ? Math.min(...usados.map((u) => Math.min(Math.abs(h - u), 360 - Math.abs(h - u)))) : 360;
+    if (d > bd) { bd = d; best = h; }
+  }
+  const l = best > 40 && best < 200 ? 34 : 46; // verdes y amarillos más oscuros para que se lean
+  return { h: best, c: `hsl(${best},72%,${l}%)` };
+}
+function asegurarJugador(d, by) {
+  d.players ||= {};
+  if (!d.players[by]) { d.players[by] = colorNuevo(d.players); return true; }
+  return false;
+}
 
 export default async (req) => {
   const store = getStore({ name: "burriana", consistency: "strong" });
@@ -71,6 +88,11 @@ export default async (req) => {
     const id = limpia(b.id, 16);
     const by = limpia(b.by);
 
+    if (accion === "jugador") {
+      if (!by) return json({ error: "nombre" }, 400);
+      const { data } = await cambiar(store, (d) => (asegurarJugador(d, by) ? {} : { noSave: true }));
+      return json(vista(data, R));
+    }
     if (accion === "pista") {
       if (!R[id]) return json({ error: "calle" }, 400);
       const n = R[id].n.replace(/^(carrer|calle|avinguda|avenida|plaça|plaza|camí|camino|ronda|passeig|paseo|carretera|travessia|travesía|grup|grupo|passatge|pasaje)\s+(de\s+l'|de\s+la\s+|de\s+les\s+|del\s+|dels\s+|de\s+|d'|l')?/i, "");
@@ -87,6 +109,7 @@ export default async (req) => {
       const { data, res } = await cambiar(store, (d) => {
         d.found ||= {};
         if (d.found[id]) return { noSave: true, antes: d.found[id] };
+        if (accion === "responder") asegurarJugador(d, by);
         d.found[id] = accion === "rendirse" ? { by, given: true, at: Date.now() } : { by, at: Date.now(), hints: Math.min(10, parseInt(b.hints, 10) || 0) };
         return {};
       });
@@ -95,8 +118,9 @@ export default async (req) => {
     if (accion === "reiniciar" || accion === "rehacer-mapa") {
       if (limpia(b.clave, 40).toLowerCase() !== "burriana") return json({ error: "clave" }, 403);
       if (accion === "rehacer-mapa") { await store.delete(MAPA); RCACHE = null; return json({ ok: true }); }
-      await store.setJSON(PARTIDA, { found: {} });
-      return json({ ok: true, found: {} });
+      const { data } = await leer(store);
+      await store.setJSON(PARTIDA, { found: {}, players: data.players || {} });
+      return json({ ok: true, found: {}, players: data.players || {} });
     }
     return json({ error: "acción" }, 404);
   } catch (e) {

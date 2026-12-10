@@ -6,8 +6,12 @@ const MIRRORS = [
   "https://maps.mail.ru/osm/tools/overpass/api/interpreter",
   "https://overpass.osm.jp/api/interpreter",
 ];
-const QUERY = `[out:json][timeout:80];
-area["boundary"="administrative"]["admin_level"="8"]["name"~"Burriana|Borriana"]->.a;
+export const PUEBLOS = [
+  { k: "bur", nombre: "Burriana", re: "Burriana|Borriana" },
+  { k: "alq", nombre: "Alquerías", re: "Alqueries|Alquer[ií]as" },
+];
+const consulta = (re) => `[out:json][timeout:80];
+area["boundary"="administrative"]["admin_level"="8"]["name"~"${re}"]->.a;
 (
   way["highway"](area.a);
   way["landuse"](area.a);
@@ -78,9 +82,10 @@ function chains(lines) {
   }
   return out;
 }
+const P0center = (pueblos) => { const b = pueblos.find((p) => p.k === "bur"); return b && b.n ? b.center : proj(39.8893, -0.0855); };
 const fnv = (s) => { let h = 2166136261; for (const c of s) { h ^= c.codePointAt(0); h = Math.imul(h, 16777619) >>> 0; } return h.toString(36); };
 
-export async function descargarOSM({ intentos = 1, log = () => {} } = {}) {
+async function bajar(QUERY, intentos, log) {
   const errores = [];
   const enNode = typeof window === "undefined";
   for (let vuelta = 0; vuelta < intentos; vuelta++) {
@@ -101,12 +106,19 @@ export async function descargarOSM({ intentos = 1, log = () => {} } = {}) {
   }
   throw new Error("Overpass no responde: " + errores.slice(-6).join(" | "));
 }
+export async function descargarOSM({ intentos = 1, log = () => {} } = {}) {
+  const out = [];
+  for (const p of PUEBLOS) out.push({ ...p, osm: await bajar(consulta(p.re), intentos, log) });
+  return out;
+}
 
-export function procesar(osm) {
-  const land = [], roads = {}, byName = new Map();
+export function procesar(lista) {
+  if (!Array.isArray(lista)) lista = [{ ...PUEBLOS[0], osm: lista }];
+  const land = [], roads = {}, byName = new Map(), seen = new Set();
   let bound = [];
   let minx = Infinity, miny = Infinity, maxx = -Infinity, maxy = -Infinity;
-  for (const el of osm.elements) {
+  for (const P of lista) for (const el of P.osm.elements) {
+    const uid = el.type + el.id; if (el.type === "way" && !el.tags?.highway && seen.has(uid)) continue; seen.add(uid);
     if (el.type === "relation" && el.tags?.boundary === "administrative") {
       for (const m of el.members || []) if (m.type === "way" && m.geometry && m.role !== "inner") {
         const pts = m.geometry.map((g) => proj(g.lat, g.lon));
@@ -126,8 +138,8 @@ export function procesar(osm) {
       (roads[wk] ||= []).push(flat(s));
       const name = (t.name || "").trim();
       if (name && !NOPLAY.has(t.highway)) {
-        const k = name.toLowerCase();
-        if (!byName.has(k)) byName.set(k, { n: name, alts: new Set(), lines: [], w: 0, len: 0 });
+        const k = P.k + "|" + name.toLowerCase();
+        if (!byName.has(k)) byName.set(k, { n: name, p: P.k, alts: new Set(), lines: [], w: 0, len: 0 });
         const g = byName.get(k);
         for (const a of ["name:es", "name:ca", "name:va", "alt_name", "official_name", "short_name", "loc_name", "alt_name:es", "old_name"]) if (t[a]) for (const v of String(t[a]).split(";")) g.alts.add(v.trim());
         g.lines.push(s); g.w = Math.max(g.w, w); g.len += plen(s);
@@ -153,16 +165,25 @@ export function procesar(osm) {
   const streets = [], answers = {};
   const ids = new Set();
   for (const g of byName.values()) {
-    let id = fnv(g.n.toLowerCase()); while (ids.has(id)) id += "x"; ids.add(id);
+    // Burriana conserva los ids de antes (la partida en curso sigue valiendo)
+    let id = fnv((g.p === "bur" ? "" : g.p + "|") + g.n.toLowerCase()); while (ids.has(id)) id += "x"; ids.add(id);
     const ch = chains(g.lines).map((c) => flat(c));
-    streets.push({ id, t: tipoDe(g.n), w: Math.round(g.w), c: ch, l: Math.round(g.len) });
-    answers[id] = { n: g.n, t: tipoDe(g.n), alts: [...g.alts].filter((a) => a && a !== g.n) };
+    streets.push({ id, p: g.p, t: tipoDe(g.n), w: Math.round(g.w), c: ch, l: Math.round(g.len) });
+    answers[id] = { n: g.n, t: tipoDe(g.n), p: g.p, alts: [...g.alts].filter((a) => a && a !== g.n) };
   }
   streets.sort((a, b) => b.l - a.l);
-  const [cx, cy] = proj(39.8893, -0.0855);
+  // Centro de cada pueblo: mediana de sus calles urbanas
+  const pueblos = PUEBLOS.map((P) => {
+    const xs = [], ys = [];
+    for (const s of streets) if (s.p === P.k && s.w >= 7 && s.l < 1500) { const c = s.c[0]; const m = Math.floor(c.length / 4) * 2; xs.push(c[m]); ys.push(c[m + 1]); }
+    xs.sort((a, b) => a - b); ys.sort((a, b) => a - b);
+    const n = streets.filter((s) => s.p === P.k).length;
+    return { k: P.k, nombre: P.nombre, n, center: xs.length ? [xs[xs.length >> 1], ys[ys.length >> 1]] : [0, 0] };
+  });
+  const [cx, cy] = P0center(pueblos);
   if (!isFinite(minx)) { minx = -4000; miny = -4000; maxx = 6000; maxy = 4000; }
   return {
-    pub: { v: 2, bbox: [Math.floor(minx), Math.floor(miny), Math.ceil(maxx), Math.ceil(maxy)], center: [cx, cy], bound, land, roads, streets, made: new Date().toISOString(), src: "© OpenStreetMap contributors" },
+    pub: { v: 3, pueblos, bbox: [Math.floor(minx), Math.floor(miny), Math.ceil(maxx), Math.ceil(maxy)], center: [cx, cy], bound, land, roads, streets, made: new Date().toISOString(), src: "© OpenStreetMap contributors" },
     answers,
   };
 }

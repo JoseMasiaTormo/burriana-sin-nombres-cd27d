@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
 <title>Burriana sin nombres</title>
-<meta name="description" content="Juego: el plano de Burriana sin nombres. Toca una calle, escribe su nombre y complétalo con tus amigos.">
+<meta name="description" content="Juego: el plano de Burriana y Alquerías sin nombres. Toca una calle, escribe su nombre y complétalo con tus amigos.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;600;800&display=swap" rel="stylesheet">
 <style>
@@ -61,6 +61,7 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--or);outline-off
   <svg id="svg" xmlns="http://www.w3.org/2000/svg" aria-label="Plano de Burriana sin nombres de calles"></svg>
   <div class="load" id="load"><div><i></i><b>Preparando Burriana…</b><span id="loadMsg">La primera vez puede tardar medio minuto.</span></div></div>
   <div class="toast" id="toast"></div>
+  <div class="towns" id="towns"></div>
   <div class="zoom"><button id="zin" aria-label="Acercar">+</button><button id="zout" aria-label="Alejar">−</button><button id="zfit" aria-label="Volver al centro">⌖</button></div>
   <div class="att">Mapa: <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap</a></div>
 </main>
@@ -104,6 +105,31 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--or);outline-off
   </form>
 </div>
 
+<div class="veil" id="board">
+  <div class="sheet bsheet" role="dialog" aria-label="Marcador">
+    <h2>Marcador</h2>
+    <p class="meta" id="bTot"></p>
+    <div id="bList"></div>
+    <div class="acts"><button type="button" class="chip" id="bClose">Cerrar</button></div>
+  </div>
+</div>
+<style>
+.towns{position:absolute;left:12px;top:12px;display:flex;gap:6px;flex-wrap:wrap;max-width:calc(100% - 80px)}
+.towns button{border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:99px;min-height:36px;padding:0 12px;font-weight:600;font-size:14px;box-shadow:0 2px 6px rgba(0,0,0,.12)}
+.score{cursor:pointer}
+.score .pl:last-child::after{content:'›';margin-left:6px;color:var(--soft);font-size:18px}
+.bsheet{max-height:82vh;overflow:auto}
+.pg{border-top:1px solid var(--line);padding:4px 0}
+.pg summary{display:flex;align-items:center;gap:10px;min-height:46px;cursor:pointer;font-weight:600;list-style:none}
+.pg summary::-webkit-details-marker{display:none}
+.pg summary b{margin-left:auto;font-size:18px}
+.pg summary::after{content:'›';color:var(--soft);font-size:20px;transition:transform .2s}
+.pg[open] summary::after{transform:rotate(90deg)}
+.sl{display:grid;gap:6px;padding:2px 0 10px}
+.si{display:flex;align-items:center;gap:8px;text-align:left;border:0;border-left:4px solid var(--c);background:var(--bg);color:var(--ink);border-radius:8px;min-height:44px;padding:6px 12px;font:inherit;font-size:15px}
+.si span{flex:1}.si small{color:var(--soft);font-size:12px;white-space:nowrap}
+</style>
+
 <div class="veil" id="who">
   <form class="sheet" id="whoF" autocomplete="off">
     <h2>¿Quién está jugando?</h2>
@@ -122,7 +148,7 @@ const $=id=>document.getElementById(id);
 const stage=$('stage'),svg=$('svg');
 let M=null,S=[],byId=new Map(),v={s:1,x:0,y:0},VW=0,VH=0,found=new Map(),cur=null,hints=0,online=false,busy=false;
 let me='';try{me=localStorage.getItem('bur-me')||''}catch(e){}
-const colorOf=n=>{let h=0;for(const c of n)h=(h*31+c.charCodeAt(0))>>>0;return COLS[h%COLS.length]};
+let PL={};const colorOf=n=>{if(PL[n]&&PL[n].c)return PL[n].c;let h=0;for(const c of n)h=(h*31+c.charCodeAt(0))>>>0;return COLS[h%COLS.length]};
 const TIPO={Calle:'Es una calle',Avenida:'Es una avenida',Plaza:'Es una plaza',Ronda:'Es una ronda',Camino:'Es un camino',Carretera:'Es una carretera',Paseo:'Es un paseo','Travesía':'Es una travesía',Grupo:'Es un grupo de casas','Urbanización':'Es una urbanización',Pasaje:'Es un pasaje',Senda:'Es una senda','Vía':'Es una vía',Partida:'Es una partida',Glorieta:'Es una glorieta','Callejón':'Es un callejón'};
 async function api(a,body){const r=await fetch('/api/'+a,body?{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)}:{cache:'no-store'});if(!r.ok)throw new Error(r.status);return r.json()}
 const el=(t,a)=>{const e=document.createElementNS(NS,t);if(a)for(const k in a)e.setAttribute(k,a[k]);return e};
@@ -177,7 +203,7 @@ function home(){center(M.center[0],M.center[1],Math.max(minS(),Math.min(1.1,VW/6
 $('zin').onclick=()=>zoomAt(1.6,VW/2,VH/2);$('zout').onclick=()=>zoomAt(1/1.6,VW/2,VH/2);$('zfit').onclick=()=>M&&home();
 stage.addEventListener('wheel',e=>{e.preventDefault();const r=stage.getBoundingClientRect();zoomAt(Math.exp(-e.deltaY*.0015),e.clientX-r.left,e.clientY-r.top)},{passive:false});
 const pts=new Map();let g=null;
-stage.addEventListener('pointerdown',e=>{if(e.target.closest('.zoom,.att'))return;stage.setPointerCapture(e.pointerId);const r=stage.getBoundingClientRect();pts.set(e.pointerId,{x:e.clientX-r.left,y:e.clientY-r.top});
+stage.addEventListener('pointerdown',e=>{if(e.target.closest('.zoom,.att,.towns'))return;stage.setPointerCapture(e.pointerId);const r=stage.getBoundingClientRect();pts.set(e.pointerId,{x:e.clientX-r.left,y:e.clientY-r.top});
   if(pts.size===1)g={x0:e.clientX,y0:e.clientY,t:Date.now(),moved:false,vx:v.x,vy:v.y,target:e.target};
   else if(g){g.moved=true;const [a,b]=[...pts.values()];g.d0=Math.hypot(a.x-b.x,a.y-b.y);g.s0=v.s;g.wx=v.x+(a.x+b.x)/2/v.s;g.wy=v.y+(a.y+b.y)/2/v.s}});
 stage.addEventListener('pointermove',e=>{if(!pts.has(e.pointerId)||!g)return;const r=stage.getBoundingClientRect();pts.set(e.pointerId,{x:e.clientX-r.left,y:e.clientY-r.top});
@@ -193,7 +219,7 @@ addEventListener('resize',()=>{size();clampV();apply()});
 let drawn=new Map();
 function render(){
   if(!M)return;
-  for(const [id,f] of found){const key=(f.given?'g':'o')+f.by+f.n;if(drawn.get(id)===key)continue;drawn.set(id,key);const s=byId.get(id);if(!s)continue;
+  for(const [id,f] of found){const key=(f.given?'g':'o')+f.by+f.n+colorOf(f.by||'?');if(drawn.get(id)===key)continue;drawn.set(id,key);const s=byId.get(id);if(!s)continue;
     gDone.querySelectorAll(`[data-d="${id}"]`).forEach(x=>x.remove());gLbl.querySelectorAll(`[data-l="${id}"]`).forEach(x=>x.remove());
     const p=el('path',{d:s.c.map(c=>dOf(c)).join(''),'data-d':id,stroke:f.given?'#8a8f8a':colorOf(f.by||'?'),'stroke-width':s.w});gDone.append(p);
     const gg=el('g',{'data-l':id});for(const t of labelFor(s,f))gg.append(t);gLbl.append(gg)}
@@ -206,7 +232,7 @@ function render(){
   if(!names.length){const s=document.createElement('span');s.className='pl';s.style.color='var(--soft)';s.textContent='Toca una calle del plano';sc.append(s)}
   for(const n of names){const s=document.createElement('span');s.className='pl';const dt=document.createElement('i');dt.className='dot';dt.style.setProperty('--c',colorOf(n));
     const nm=document.createElement('span');nm.textContent=n;const b=document.createElement('b');b.textContent=per[n];s.append(dt,nm,b);sc.append(s)}}
-function setFound(obj){const m=new Map();for(const [id,f] of Object.entries(obj||{}))if(byId.has(id))m.set(id,f);found=m;render()}
+function setFound(obj,pl){if(pl){PL=pl;showMe()}const m=new Map();for(const [id,f] of Object.entries(obj||{}))if(byId.has(id))m.set(id,f);found=m;render();if($('board').classList.contains('on'))fillBoard()}
 
 /* ---------- jugar ---------- */
 function focus(s){let best=s.c[0],bl=0;for(const c of s.c){const L=chainLen(c);if(L>bl){bl=L;best=c}}
@@ -215,7 +241,7 @@ function focus(s){let best=s.c[0],bl=0;for(const c of s.c){const L=chainLen(c);i
 function open(id){const s=byId.get(id);if(!s)return;const f=found.get(id);
   if(f){toast(f.given?`${f.n} · nadie la sabía`:`${f.n} · la acertó ${f.by}`,f.given?'#6b726c':colorOf(f.by||'?'));return}
   if(!me){askWho();return}
-  cur=s;hints=0;$('shMeta').textContent=(TIPO[s.t]||'Es una calle')+(s.c.length>1?` · está en ${s.c.length} tramos, todos marcados`:'');$('shTxt').value='';$('shTxt').className='';
+  cur=s;hints=0;$('shMeta').textContent=(TIPO[s.t]||'Es una calle')+(M.pueblos&&M.pueblos.length>1?' en '+puebloNombre(s.p):'')+(s.c.length>1?` · está en ${s.c.length} tramos, todos marcados`:'');$('shTxt').value='';$('shTxt').className='';
   msg('');$('shGive').dataset.arm='';$('shGive').textContent='Me rindo';
   $('veil').classList.add('on');render();
   const r=stage.getBoundingClientRect(),inView=s.c.some(c=>{for(let i=0;i<c.length;i+=2){const px=(c[i]-v.x)*v.s,py=(c[i+1]-v.y)*v.s;if(px>0&&px<r.width&&py>0&&py<r.height*.45)return true}return false});
@@ -225,10 +251,10 @@ function msg(t,c){$('shMsg').className='msg '+(c||'');$('shMsg').textContent=t}
 $('veil').addEventListener('pointerdown',e=>{if(e.target===$('veil'))close()});
 $('shHint').onclick=async()=>{if(!cur)return;hints++;try{const r=await api('pista',{id:cur.id,nivel:hints});msg(r.pista)}catch(e){msg('Sin conexión','no')}$('shTxt').focus()};
 $('shGive').onclick=async()=>{const b=$('shGive');if(b.dataset.arm!=='1'){b.dataset.arm='1';b.textContent='¿Seguro?';return}
-  const s=cur;try{const r=await api('rendirse',{id:s.id,by:me});close();setFound(r.found);toast(`Era: ${r.n}`,'#6b726c')}catch(e){msg('Sin conexión, prueba otra vez','no')}};
+  const s=cur;try{const r=await api('rendirse',{id:s.id,by:me});close();setFound(r.found,r.players);toast(`Era: ${r.n}`,'#6b726c')}catch(e){msg('Sin conexión, prueba otra vez','no')}};
 $('sheet').onsubmit=async e=>{e.preventDefault();if(!cur||busy)return;const s=cur,txt=$('shTxt').value.trim();if(!txt)return;busy=true;msg('Comprobando…');
   try{const r=await api('responder',{id:s.id,texto:txt,by:me,hints});
-    if(r.ok){close();setFound(r.found);
+    if(r.ok){close();setFound(r.found,r.players);
       if(r.antes&&r.antes.by!==me)toast(`Bien, pero ${r.antes.by} la acertó antes: ${r.n}`,'#6b726c');else toast(`¡Bien! ${r.n}`,colorOf(me))}
     else{const i=$('shTxt');i.className='';void i.offsetWidth;i.className='bad';msg(r.casi?'¡Casi! Revisa cómo se escribe':'No es esa. Prueba otra vez','no');i.select()}}
   catch(err){msg('Sin conexión, prueba otra vez','no')}busy=false};
@@ -236,15 +262,47 @@ let tt;function toast(m,c){const t=$('toast');t.textContent=m;t.style.background
 $('rndBtn').onclick=()=>{if(!M)return;const left=S.filter(s=>!found.has(s.id));if(!left.length){toast('¡Habéis completado Burriana! 🎉');return}
   const pool=left.slice(0,Math.max(40,Math.ceil(left.length*.4)));const s=pool[Math.floor(Math.random()*pool.length)];focus(s);setTimeout(()=>open(s.id),200)};
 
+/* ---------- pueblos ---------- */
+const puebloNombre=k=>((M&&M.pueblos||[]).find(p=>p.k===k)||{nombre:''}).nombre;
+function townBtns(){const w=$('towns');w.textContent='';if(!M.pueblos||M.pueblos.length<2)return;
+  for(const p of M.pueblos){const b=document.createElement('button');b.textContent=p.nombre;b.onclick=()=>{center(p.center[0],p.center[1],Math.max(minS(),Math.min(1.1,VW/600)))};w.append(b)}}
+
+/* ---------- marcador con la lista de calles de cada uno ---------- */
+let flashT;
+function mostrar(id){const s=byId.get(id);if(!s)return;$('board').classList.remove('on');focus(s);
+  gSel.textContent='';gSel.append(el('path',{d:s.c.map(c=>dOf(c)).join(''),'stroke-width':s.w+5}));clearTimeout(flashT);flashT=setTimeout(()=>{if(!cur)gSel.textContent=''},2500)}
+function fillBoard(){const box=$('bList');box.textContent='';
+  const per={},giv=[];for(const [id,f] of found){if(f.given){giv.push([id,f]);continue}(per[f.by]||(per[f.by]=[])).push([id,f])}
+  const names=Object.keys(per).sort((a,b)=>per[b].length-per[a].length);
+  $('bTot').textContent=`${found.size} de ${S.length} calles puestas`;
+  if(!names.length&&!giv.length){const p=document.createElement('p');p.className='meta';p.textContent='Todavía nadie ha acertado ninguna calle.';box.append(p);return}
+  const group=(title,color,list,open)=>{const d=document.createElement('details');d.className='pg';if(open)d.open=true;
+    const sm=document.createElement('summary');const dt=document.createElement('i');dt.className='dot';dt.style.setProperty('--c',color);
+    const nm=document.createElement('span');nm.textContent=title;const b=document.createElement('b');b.textContent=list.length;sm.append(dt,nm,b);d.append(sm);
+    const ul=document.createElement('div');ul.className='sl';
+    list.sort((a,b)=>(b[1].at||0)-(a[1].at||0));
+    for(const [id,f] of list){const it=document.createElement('button');it.type='button';it.className='si';it.style.setProperty('--c',color);
+      const t=document.createElement('span');t.textContent=f.n;it.append(t);
+      if(M.pueblos&&M.pueblos.length>1){const tw=document.createElement('small');tw.textContent=puebloNombre(f.p||byId.get(id).p);it.append(tw)}
+      it.onclick=()=>mostrar(id);ul.append(it)}
+    d.append(ul);box.append(d)};
+  names.forEach((n,i)=>group(n,colorOf(n),per[n],n===me||(!names.includes(me)&&i===0)));
+  if(giv.length)group('Nadie la sabía','#8a8f8a',giv,false)}
+function openBoard(){fillBoard();$('board').classList.add('on')}
+$('score').onclick=openBoard;
+$('board').addEventListener('pointerdown',e=>{if(e.target===$('board'))$('board').classList.remove('on')});
+$('bClose').onclick=()=>$('board').classList.remove('on');
+
 /* ---------- jugador ---------- */
 function askWho(){$('whoTxt').value=me;$('who').classList.add('on');setTimeout(()=>$('whoTxt').focus(),50)}
-$('whoF').onsubmit=e=>{e.preventDefault();const n=$('whoTxt').value.trim();if(!n)return;me=n;try{localStorage.setItem('bur-me',n)}catch(e){}$('who').classList.remove('on');showMe()};
+$('whoF').onsubmit=e=>{e.preventDefault();const n=$('whoTxt').value.trim();if(!n)return;me=n;try{localStorage.setItem('bur-me',n)}catch(e){}$('who').classList.remove('on');showMe();registrar()};
+function registrar(){if(me&&M)api('jugador',{by:me}).then(r=>setFound(r.found,r.players)).catch(()=>{})}
 function showMe(){$('meBtn').textContent=me||'¿Quién eres?';$('meBtn').style.borderColor=me?colorOf(me):''}
 $('meBtn').onclick=askWho;
 $('rsBtn').onclick=async()=>{try{await api('reiniciar',{clave:$('rsTxt').value});found=new Map();render();$('who').classList.remove('on');toast('Partida nueva')}catch(e){toast('Escribe burriana para confirmar','#c0392b')}};
 
 /* ---------- arranque ---------- */
-async function poll(){if(document.hidden||!M)return;try{const r=await api('estado');online=true;setFound(r.found)}catch(e){online=false;render()}}
+async function poll(){if(document.hidden||!M)return;try{const r=await api('estado');online=true;setFound(r.found,r.players)}catch(e){online=false;render()}}
 const wait=ms=>new Promise(r=>setTimeout(r,ms));
 async function getMapa(){const r=await fetch('/api/mapa',{cache:'no-store'});if(r.status===404)return null;if(!r.ok)throw new Error(r.status);return r.json()}
 async function load(){
@@ -260,7 +318,7 @@ async function load(){
         await fetch('/api/subir-mapa',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({pub,answers})});
         m=await getMapa()||pub}
     }
-    M=m;S=M.streets;byId=new Map(S.map(s=>[s.id,s]));size();build();home();$('load').style.display='none';render();poll();setInterval(poll,4000);document.addEventListener('visibilitychange',poll)}
+    M=m;S=M.streets;byId=new Map(S.map(s=>[s.id,s]));size();build();home();townBtns();registrar();$('load').style.display='none';render();poll();setInterval(poll,4000);document.addEventListener('visibilitychange',poll)}
   catch(e){lm.textContent='';const t=document.createElement('span');t.textContent='No se pudo descargar el mapa. ';const b=document.createElement('button');b.className='chip';b.textContent='Reintentar';b.onclick=load;lm.append(t,document.createElement('br'),b)}}
 showMe();size();load();
 if(!me)setTimeout(askWho,400);
