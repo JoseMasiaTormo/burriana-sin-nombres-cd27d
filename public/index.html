@@ -67,16 +67,23 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--or);outline-off
 </main>
 
 <style>
-.bar{display:flex;align-items:center;gap:10px;padding:10px 14px calc(62px + env(safe-area-inset-bottom));border-top:1px solid var(--line);background:var(--card)}
-.score{flex:1;display:flex;gap:14px;overflow-x:auto;font-size:14px}
-.pl{display:flex;align-items:center;gap:6px;white-space:nowrap}
+.bar{display:grid;grid-template-columns:minmax(0,1fr);gap:8px;padding:10px 12px calc(12px + env(safe-area-inset-bottom));border-top:1px solid var(--line);background:var(--card)}
+.score{display:flex;gap:8px;overflow-x:auto;scrollbar-width:none;padding:2px 0;-webkit-overflow-scrolling:touch}
+.score::-webkit-scrollbar{display:none}
+.pl{flex:none;display:flex;align-items:center;gap:7px;height:38px;padding:0 13px 0 10px;border-radius:99px;white-space:nowrap;font-size:14px;background:color-mix(in srgb,var(--c) 13%,var(--card));border:1.5px solid color-mix(in srgb,var(--c) 40%,transparent)}
+.pl .rk{font-size:12px;font-weight:700;color:var(--soft);min-width:1.1em;text-align:right}
+.pl .nm{max-width:8.5em;overflow:hidden;text-overflow:ellipsis}
+.pl.me{border-width:2.5px;border-color:var(--c)}
+.pl.more{--c:var(--soft);background:transparent;border-color:var(--line);color:var(--soft);font-weight:600}
+.pl.hint{--c:transparent;background:transparent;border-color:transparent;color:var(--soft);padding-left:2px}
 .dot{width:12px;height:12px;border-radius:50%;background:var(--c);flex:none}
-.pl b{font-size:17px}
+.pl b{font-size:16px}
+.row2{display:flex;align-items:center;gap:10px;min-height:48px;padding-right:190px}
 .add{background:var(--or);color:#fff;border:0;border-radius:14px;padding:0 16px;min-height:48px;font-weight:800;font-size:16px;white-space:nowrap;box-shadow:0 3px 0 #b84f0f}
 </style>
 <footer class="bar">
-  <div class="score" id="score"><span class="pl" style="color:var(--soft)">Toca una calle del plano</span></div>
-  <button class="add" id="rndBtn">🎲 Una al azar</button>
+  <div class="score" id="score" role="button" aria-label="Ver marcador"><span class="pl hint">Toca una calle del plano</span></div>
+  <div class="row2"><button class="add" id="rndBtn">🎲 Al azar</button></div>
 </footer>
 
 <style>
@@ -117,7 +124,6 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--or);outline-off
 .towns{position:absolute;left:12px;top:12px;display:flex;gap:6px;flex-wrap:wrap;max-width:calc(100% - 80px)}
 .towns button{border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:99px;min-height:36px;padding:0 12px;font-weight:600;font-size:14px;box-shadow:0 2px 6px rgba(0,0,0,.12)}
 .score{cursor:pointer}
-.score .pl:last-child::after{content:'›';margin-left:6px;color:var(--soft);font-size:18px}
 .bsheet{max-height:82vh;overflow:auto}
 .pg{border-top:1px solid var(--line);padding:4px 0}
 .pg summary{display:flex;align-items:center;gap:10px;min-height:46px;cursor:pointer;font-weight:600;list-style:none}
@@ -229,9 +235,11 @@ function render(){
   $('bar').style.width=(found.size/S.length*100)+'%';
   $('sub').textContent=`${found.size} de ${S.length} calles · ${online?'en directo':'sin conexión'}`;
   const sc=$('score');sc.textContent='';const names=Object.keys(per).sort((a,b)=>per[b]-per[a]);
-  if(!names.length){const s=document.createElement('span');s.className='pl';s.style.color='var(--soft)';s.textContent='Toca una calle del plano';sc.append(s)}
-  for(const n of names){const s=document.createElement('span');s.className='pl';const dt=document.createElement('i');dt.className='dot';dt.style.setProperty('--c',colorOf(n));
-    const nm=document.createElement('span');nm.textContent=n;const b=document.createElement('b');b.textContent=per[n];s.append(dt,nm,b);sc.append(s)}}
+  if(!names.length){const s=document.createElement('span');s.className='pl hint';s.textContent='Toca una calle del plano';sc.append(s);return}
+  names.forEach((n,i)=>{const s=document.createElement('span');s.className='pl'+(n===me?' me':'');s.style.setProperty('--c',colorOf(n));
+    const rk=document.createElement('span');rk.className='rk';rk.textContent=(i+1)+'º';const dt=document.createElement('i');dt.className='dot';
+    const nm=document.createElement('span');nm.className='nm';nm.textContent=n;const b=document.createElement('b');b.textContent=per[n];s.append(rk,dt,nm,b);sc.append(s)});
+  const more=document.createElement('span');more.className='pl more';more.textContent='Ver calles ›';sc.append(more)}
 function setFound(obj,pl){if(pl){PL=pl;showMe()}const m=new Map();for(const [id,f] of Object.entries(obj||{}))if(byId.has(id))m.set(id,f);found=m;render();if($('board').classList.contains('on'))fillBoard()}
 
 /* ---------- jugar ---------- */
